@@ -1,36 +1,45 @@
-# Domus Aurea Import - Premium Static Ecommerce
+DOMUS AUREA - LUXURY STATIC ECOMMERCE
 
-## What is included
-- Premium single-page ecommerce front-end
-- Product catalog in `/assets/products.json`
-- Persistent cart (browser local storage)
-- WhatsApp checkout flow
-- Config file for business details in `/assets/js/config.js`
-- Ready for GitHub Pages or Netlify
+WHAT IS INCLUDED
+- Premium one-page ecommerce storefront
+- 41 products extracted from the uploaded PDF
+- Search, category filters, sorting
+- Cart with persistent local storage
+- WhatsApp concierge checkout
+- Premium layout suitable for GitHub Pages / Netlify / Vercel
 
-## To publish for free
-### GitHub Pages
-1. Create a new GitHub repository
-2. Upload all files in this folder
-3. Go to Settings > Pages
-4. Set branch to `main` and folder to `/root`
-5. Save
+FILES TO EDIT
+1. config.js
+   Update:
+   - whatsapp
+   - whatsappDisplay
+   - email
+   - instagram
+   - paymentLink
+   - deliveryNote
 
-### Netlify
-1. Create a free Netlify account
-2. Drag and drop this folder into the dashboard
-3. Your site is live
+2. products.json
+   Update:
+   - prices
+   - descriptions
+   - product names
+   - categories if needed
 
-## Before going live
-- Update WhatsApp number and email in `assets/js/config.js`
-- Replace placeholder Instagram URL
-- Review prices in `assets/products.json`
-- Add legal pages if selling publicly
-- Re-upload the source PDF if you want to verify every item against the latest deck
+HOW TO PUBLISH ON GITHUB PAGES
+1. Create a public repository
+2. Upload all files from this folder to the root
+3. Settings -> Pages
+4. Source: Deploy from a branch
+5. Branch: main
+6. Folder: / (root)
 
-## Suggested upgrades
-- Stripe Payment Links
-- Brevo / Mailchimp embed
-- Cookie banner
-- Meta Pixel / GA4
-- Real backend order capture
+OPTIONAL NEXT IMPROVEMENTS
+- Connect Stripe payment links
+- Add custom domain
+- Add Google Analytics
+- Add legal pages (privacy, shipping, terms)
+- Add multilingual version IT / EN
+
+NOTES
+- Products without visible price in the source PDF are currently marked as "Price on request"
+- Product images are generated from the PDF pages

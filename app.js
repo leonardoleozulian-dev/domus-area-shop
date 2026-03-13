@@ -2,250 +2,317 @@
 const state = {
   products: [],
   filtered: [],
-  cart: JSON.parse(localStorage.getItem('domus_cart') || '[]'),
-  filters: { category: 'All', query: '', maxPrice: 999, sort: 'featured' }
+  cart: loadCart(),
+  activeCategory: "All",
+  search: "",
+  sort: "featured"
 };
 
-const euro = new Intl.NumberFormat('en-NL', { style: 'currency', currency: 'EUR' });
+const formatPrice = (price) => {
+  if (price === null || Number.isNaN(price)) return "Price on request";
+  return new Intl.NumberFormat(window.DOMUS_CONFIG.locale, {
+    style: "currency",
+    currency: "EUR"
+  }).format(price);
+};
+
+function slugify(value) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+}
+
+function loadCart() {
+  try {
+    return JSON.parse(localStorage.getItem("domus-cart")) || [];
+  } catch {
+    return [];
+  }
+}
 
 function saveCart() {
-  localStorage.setItem('domus_cart', JSON.stringify(state.cart));
-  updateCartCount();
-  renderCartDrawer();
+  localStorage.setItem("domus-cart", JSON.stringify(state.cart));
 }
 
-function updateCartCount() {
-  const count = state.cart.reduce((sum, i) => sum + i.qty, 0);
-  document.querySelectorAll('[data-cart-count]').forEach(el => el.textContent = count);
+function cartCount() {
+  return state.cart.reduce((sum, item) => sum + item.qty, 0);
 }
 
-function addToCart(id) {
-  const product = state.products.find(p => p.id === id);
-  if (!product) return;
-  const existing = state.cart.find(item => item.id === id);
-  if (existing) existing.qty += 1;
-  else state.cart.push({ id, qty: 1 });
-  saveCart();
-  openCart();
+function cartTotal() {
+  return state.cart.reduce((sum, item) => sum + ((item.price || 0) * item.qty), 0);
 }
 
-function changeQty(id, delta) {
-  const item = state.cart.find(i => i.id === id);
-  if (!item) return;
-  item.qty += delta;
-  if (item.qty <= 0) state.cart = state.cart.filter(i => i.id !== id);
-  saveCart();
-}
-
-function removeFromCart(id) {
-  state.cart = state.cart.filter(i => i.id !== id);
-  saveCart();
-}
-
-function getCartLines() {
-  return state.cart.map(item => {
-    const product = state.products.find(p => p.id === item.id);
-    return product ? { ...product, qty: item.qty } : null;
-  }).filter(Boolean);
-}
-
-function getCartSubtotal() {
-  return getCartLines().reduce((sum, item) => sum + ((item.price || 0) * item.qty), 0);
-}
-
-function renderFeatured() {
-  const wrap = document.querySelector('#featuredProducts');
-  if (!wrap) return;
-  wrap.innerHTML = state.products.slice(0, 8).map(productCard).join('');
-}
-
-function uniqueCategories() {
-  return ['All', ...new Set(state.products.map(p => p.category))];
+function updateConfigUI() {
+  const wa = document.getElementById("waDisplay");
+  const email = document.getElementById("emailDisplay");
+  const ig = document.getElementById("igDisplay");
+  const note = document.getElementById("deliveryNote");
+  wa.textContent = window.DOMUS_CONFIG.whatsappDisplay;
+  wa.href = `https://wa.me/${window.DOMUS_CONFIG.whatsapp.replace(/\D/g, "")}`;
+  email.textContent = window.DOMUS_CONFIG.email;
+  email.href = `mailto:${window.DOMUS_CONFIG.email}`;
+  ig.textContent = window.DOMUS_CONFIG.instagram;
+  note.textContent = window.DOMUS_CONFIG.deliveryNote;
 }
 
 function renderFilters() {
-  const wrap = document.querySelector('#categoryFilters');
-  if (!wrap) return;
-  wrap.innerHTML = uniqueCategories().map(cat => `<button class="chip ${cat===state.filters.category ? 'active': ''}" data-category="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`).join('');
-}
-
-function productCard(p) {
-  const price = p.price ? euro.format(p.price) : 'Price on request';
-  const badge = p.price ? '' : '<span class="badge subtle">B2B quote</span>';
-  return `
-    <article class="product-card reveal">
-      <div class="product-media">
-        <img src="${p.image}" alt="${escapeHtml(p.name)}" loading="lazy">
-        <div class="product-actions">
-          <button class="ghost-btn" data-quick-view="${p.id}">Quick view</button>
-          <button class="ghost-btn" data-add="${p.id}">Add</button>
-        </div>
-      </div>
-      <div class="product-body">
-        <div class="eyebrow-row">
-          <span class="eyebrow">${escapeHtml(p.category)}</span>
-          ${badge}
-        </div>
-        <h3>${escapeHtml(p.name)}</h3>
-        <p class="muted">${escapeHtml(p.tag || '')}</p>
-        <p>${escapeHtml(p.desc || '')}</p>
-        <div class="product-meta">
-          <span>${escapeHtml(p.size || '')}</span>
-          <strong>${price}</strong>
-        </div>
-      </div>
-    </article>
-  `;
+  const root = document.getElementById("categoryFilters");
+  const categories = ["All", ...new Set(state.products.map(p => p.category))];
+  root.innerHTML = categories.map(cat => `
+    <button class="filter-chip ${cat === state.activeCategory ? "active" : ""}" data-cat="${cat}">
+      ${cat}
+    </button>
+  `).join("");
+  root.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.activeCategory = btn.dataset.cat;
+      renderFilters();
+      applyFilters();
+    });
+  });
 }
 
 function applyFilters() {
-  let list = [...state.products];
-  const q = state.filters.query.toLowerCase().trim();
-  if (state.filters.category !== 'All') list = list.filter(p => p.category === state.filters.category);
-  if (q) list = list.filter(p => [p.name, p.category, p.tag, p.desc].join(' ').toLowerCase().includes(q));
-  list = list.filter(p => (p.price || 0) <= state.filters.maxPrice || p.price === null);
-  switch (state.filters.sort) {
-    case 'price-asc': list.sort((a,b)=> (a.price ?? 999) - (b.price ?? 999)); break;
-    case 'price-desc': list.sort((a,b)=> (b.price ?? 0) - (a.price ?? 0)); break;
-    case 'name': list.sort((a,b)=> a.name.localeCompare(b.name)); break;
+  let items = [...state.products];
+
+  if (state.activeCategory !== "All") {
+    items = items.filter(p => p.category === state.activeCategory);
+  }
+
+  if (state.search.trim()) {
+    const q = state.search.toLowerCase();
+    items = items.filter(p =>
+      [p.name, p.category, p.subtitle, p.tagline, p.description]
+        .filter(Boolean)
+        .some(v => v.toLowerCase().includes(q))
+    );
+  }
+
+  switch (state.sort) {
+    case "name-asc":
+      items.sort((a, b) => a.name.localeCompare(b.name));
+      break;
+    case "price-asc":
+      items.sort((a, b) => (a.price ?? Number.MAX_VALUE) - (b.price ?? Number.MAX_VALUE));
+      break;
+    case "price-desc":
+      items.sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+      break;
     default:
-      list.sort((a,b)=> (a.price===null) - (b.price===null));
+      break;
   }
-  state.filtered = list;
-  renderCatalog();
+
+  state.filtered = items;
+  document.getElementById("shopSummary").textContent = `${items.length} products visible across the current selection.`;
+  renderProducts();
 }
 
-function renderCatalog() {
-  const grid = document.querySelector('#catalogGrid');
-  const results = document.querySelector('#resultsCount');
-  if (!grid) return;
-  results.textContent = `${state.filtered.length} product${state.filtered.length===1?'':'s'}`;
-  grid.innerHTML = state.filtered.map(productCard).join('');
-}
-
-function renderCartDrawer() {
-  const wrap = document.querySelector('#cartItems');
-  const subtotal = document.querySelector('#cartSubtotal');
-  if (!wrap) return;
-  const lines = getCartLines();
-  wrap.innerHTML = lines.length ? lines.map(item => `
-    <div class="cart-line">
-      <img src="${item.image}" alt="${escapeHtml(item.name)}">
-      <div>
-        <strong>${escapeHtml(item.name)}</strong>
-        <p>${escapeHtml(item.size || '')}</p>
-        <div class="qty-controls">
-          <button data-qty="${item.id}" data-delta="-1">−</button>
-          <span>${item.qty}</span>
-          <button data-qty="${item.id}" data-delta="1">+</button>
-          <button class="link-btn" data-remove="${item.id}">Remove</button>
-        </div>
-      </div>
-      <strong>${item.price ? euro.format(item.price * item.qty) : 'Quote'}</strong>
-    </div>
-  `).join('') : '<p class="muted">Your cart is empty. A modern tragedy.</p>';
-  subtotal.textContent = euro.format(getCartSubtotal());
-  const summary = buildOrderSummary();
-  const wa = document.querySelector('#checkoutWhatsapp');
-  if (wa) {
-    const txt = encodeURIComponent(summary);
-    wa.href = `https://wa.me/${window.DOMUS_CONFIG.whatsappNumber}?text=${txt}`;
-  }
-}
-
-function buildOrderSummary(extra = {}) {
-  const lines = getCartLines();
-  const list = lines.map(l => `• ${l.name} x${l.qty}${l.price ? ` (${euro.format(l.price)} each)` : ' (quote)'}`).join('%0A');
-  const formLines = Object.entries(extra).filter(([,v]) => v).map(([k,v]) => `${k}: ${v}`).join('%0A');
-  return `${window.DOMUS_CONFIG.whatsappPrefill}%0A%0AOrder:%0A${list || 'No items selected'}%0A%0ASubtotal:%20${encodeURIComponent(euro.format(getCartSubtotal()))}%0A${formLines}`;
-}
-
-function openCart() { document.body.classList.add('cart-open'); }
-function closeCart() { document.body.classList.remove('cart-open'); }
-
-function openModal(id) {
-  const p = state.products.find(x => x.id === id);
-  const modal = document.querySelector('#productModal');
-  const body = document.querySelector('#modalBody');
-  if (!p || !modal || !body) return;
-  body.innerHTML = `
-    <div class="modal-grid">
-      <img src="${p.image}" alt="${escapeHtml(p.name)}">
-      <div>
-        <span class="eyebrow">${escapeHtml(p.category)}</span>
-        <h3>${escapeHtml(p.name)}</h3>
-        <p class="muted">${escapeHtml(p.tag || '')}</p>
-        <p>${escapeHtml(p.desc || '')}</p>
-        <ul class="feature-list">
-          <li>Format: ${escapeHtml(p.size || 'N/A')}</li>
-          <li>Origin: Italy</li>
-          <li>Import format: boutique / curated</li>
-        </ul>
-        <div class="modal-actions">
-          <strong>${p.price ? euro.format(p.price) : 'Price on request'}</strong>
-          <button class="primary-btn" data-add="${p.id}">Add to cart</button>
-        </div>
-      </div>
+function renderProducts() {
+  const root = document.getElementById("productGrid");
+  if (!state.filtered.length) {
+    root.innerHTML = `<div class="empty-state">
+      <p class="eyebrow">No results</p>
+      <h3>Nothing matched this search.</h3>
+      <p>Try another keyword or collection filter. Humans do love making catalogues harder than necessary.</p>
     </div>`;
-  modal.showModal();
+    return;
+  }
+  root.innerHTML = state.filtered.map(product => `
+    <article class="product-card">
+      <div class="product-image">
+        <span class="product-badge">${product.category}</span>
+        <img src="${product.image}" alt="${product.name}" loading="lazy" />
+      </div>
+      <div class="product-body">
+        <div class="product-head">
+          <div>
+            <h3 class="product-title">${product.name}</h3>
+            <p class="product-subtitle">${product.subtitle || "Curated artisanal product"}</p>
+          </div>
+          <span class="product-price">${formatPrice(product.price)}</span>
+        </div>
+        <p class="product-tagline">${product.tagline ? product.tagline : "Selected with care"}</p>
+        <p class="product-desc">${product.description}</p>
+        <div class="product-actions">
+          <button class="btn btn-outline" data-view="${product.page}">Quick view</button>
+          <button class="btn btn-dark" data-add="${product.page}">Add to cart</button>
+        </div>
+      </div>
+    </article>
+  `).join("");
+
+  root.querySelectorAll("[data-view]").forEach(btn => {
+    btn.addEventListener("click", () => openProductModal(Number(btn.dataset.view)));
+  });
+  root.querySelectorAll("[data-add]").forEach(btn => {
+    btn.addEventListener("click", () => addToCart(Number(btn.dataset.add)));
+  });
 }
 
-function setupCheckoutForm() {
-  const form = document.querySelector('#checkoutForm');
-  if (!form) return;
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form).entries());
-    const message = buildOrderSummary({
-      Name: data.name,
-      Company: data.company,
-      Email: data.email,
-      Phone: data.phone,
-      Notes: data.notes
+function addToCart(page) {
+  const product = state.products.find(p => p.page === page);
+  const existing = state.cart.find(item => item.page === page);
+  if (existing) {
+    existing.qty += 1;
+  } else {
+    state.cart.push({ ...product, qty: 1 });
+  }
+  saveCart();
+  renderCart();
+  openCart();
+}
+
+function updateQty(page, delta) {
+  const item = state.cart.find(p => p.page === page);
+  if (!item) return;
+  item.qty += delta;
+  if (item.qty <= 0) {
+    state.cart = state.cart.filter(p => p.page !== page);
+  }
+  saveCart();
+  renderCart();
+}
+
+function removeFromCart(page) {
+  state.cart = state.cart.filter(item => item.page !== page);
+  saveCart();
+  renderCart();
+}
+
+function renderCart() {
+  document.getElementById("cartCount").textContent = cartCount();
+  document.getElementById("cartTotal").textContent = formatPrice(cartTotal());
+  const root = document.getElementById("cartItems");
+
+  if (!state.cart.length) {
+    root.innerHTML = `<div class="empty-state">
+      <p class="eyebrow">Cart empty</p>
+      <h3>Nothing selected yet.</h3>
+      <p>Choose a few products first. Even the best checkout cannot sell philosophical absence.</p>
+    </div>`;
+  } else {
+    root.innerHTML = state.cart.map(item => `
+      <article class="cart-item">
+        <img src="${item.image}" alt="${item.name}" />
+        <div>
+          <h3>${item.name}</h3>
+          <p>${item.category}</p>
+          <p>${formatPrice(item.price)} ${item.price === null ? "" : `each`}</p>
+          <span class="remove-link" data-remove="${item.page}">Remove</span>
+        </div>
+        <div>
+          <div class="qty-controls">
+            <button data-qty="${item.page}" data-delta="-1">−</button>
+            <strong>${item.qty}</strong>
+            <button data-qty="${item.page}" data-delta="1">+</button>
+          </div>
+        </div>
+      </article>
+    `).join("");
+  }
+
+  root.querySelectorAll("[data-qty]").forEach(btn => {
+    btn.addEventListener("click", () => updateQty(Number(btn.dataset.qty), Number(btn.dataset.delta)));
+  });
+  root.querySelectorAll("[data-remove]").forEach(btn => {
+    btn.addEventListener("click", () => removeFromCart(Number(btn.dataset.remove)));
+  });
+
+  updateCheckoutLink();
+}
+
+function updateCheckoutLink() {
+  const waLink = document.getElementById("checkoutWhatsApp");
+  const base = window.DOMUS_CONFIG.whatsapp.replace(/\D/g, "");
+  let lines = [
+    `Hello Luca, I'd like to order from ${window.DOMUS_CONFIG.brandName}:`,
+    ""
+  ];
+  if (!state.cart.length) {
+    lines.push("- I'm interested in receiving a curated offer.");
+  } else {
+    state.cart.forEach(item => {
+      const unit = item.price === null ? "price on request" : formatPrice(item.price);
+      lines.push(`- ${item.qty} x ${item.name} (${unit})`);
     });
-    window.location.href = `https://wa.me/${window.DOMUS_CONFIG.whatsappNumber}?text=${message}`;
-  });
-});
-
-function escapeHtml(str='') {
-  return str.replace(/[&<>\"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#039;'}[m]));
+  }
+  lines.push("");
+  lines.push(window.DOMUS_CONFIG.deliveryNote);
+  if (window.DOMUS_CONFIG.paymentLink) {
+    lines.push(`Payment link available: ${window.DOMUS_CONFIG.paymentLink}`);
+  }
+  waLink.href = `https://wa.me/${base}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
-function bindEvents() {
-  document.addEventListener('click', (e) => {
-    const add = e.target.closest('[data-add]');
-    const cat = e.target.closest('[data-category]');
-    const quick = e.target.closest('[data-quick-view]');
-    const qty = e.target.closest('[data-qty]');
-    const rem = e.target.closest('[data-remove]');
-    if (add) addToCart(add.dataset.add);
-    if (cat) { state.filters.category = cat.dataset.category; renderFilters(); applyFilters(); }
-    if (quick) openModal(quick.dataset.quickView);
-    if (qty) changeQty(qty.dataset.qty, Number(qty.dataset.delta));
-    if (rem) removeFromCart(rem.dataset.remove);
-    if (e.target.matches('[data-open-cart]')) openCart();
-    if (e.target.matches('[data-close-cart], .cart-overlay')) closeCart();
+function openCart() {
+  document.getElementById("cartDrawer").classList.add("open");
+  document.getElementById("drawerBackdrop").classList.add("show");
+  document.getElementById("cartDrawer").setAttribute("aria-hidden", "false");
+}
+
+function closeCart() {
+  document.getElementById("cartDrawer").classList.remove("open");
+  document.getElementById("drawerBackdrop").classList.remove("show");
+  document.getElementById("cartDrawer").setAttribute("aria-hidden", "true");
+}
+
+function openProductModal(page) {
+  const product = state.products.find(p => p.page === page);
+  const modal = document.getElementById("productModal");
+  const root = document.getElementById("modalContent");
+  root.innerHTML = `
+    <figure><img src="${product.image}" alt="${product.name}" /></figure>
+    <div class="modal-copy">
+      <p class="eyebrow">${product.category}</p>
+      <h2 class="product-title">${product.name}</h2>
+      <div class="modal-meta">
+        <span class="meta-pill">${formatPrice(product.price)}</span>
+        ${product.subtitle ? `<span class="meta-pill">${product.subtitle}</span>` : ""}
+      </div>
+      ${product.tagline ? `<p class="product-tagline">${product.tagline}</p>` : ""}
+      <p class="product-desc">${product.description}</p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modalAdd">Add to cart</button>
+        <a class="btn btn-solid" href="#contact" onclick="document.getElementById('productModal').close()">Request private offer</a>
+      </div>
+    </div>
+  `;
+  modal.showModal();
+  document.getElementById("modalAdd").addEventListener("click", () => {
+    addToCart(product.page);
+    modal.close();
   });
-  document.querySelector('#searchInput')?.addEventListener('input', e => { state.filters.query = e.target.value; applyFilters(); });
-  document.querySelector('#sortSelect')?.addEventListener('change', e => { state.filters.sort = e.target.value; applyFilters(); });
-  document.querySelector('#maxPrice')?.addEventListener('input', e => {
-    state.filters.maxPrice = Number(e.target.value);
-    document.querySelector('#maxPriceLabel').textContent = `€${e.target.value}`;
-    applyFilters();
-  });
-  document.querySelector('#year').textContent = new Date().getFullYear();
 }
 
 async function init() {
-  const res = await fetch('assets/products.json');
-  state.products = await res.json();
-  renderFeatured();
-  renderFilters();
-  applyFilters();
-  updateCartCount();
-  renderCartDrawer();
-  bindEvents();
-  setupCheckoutForm();
-}
+  updateConfigUI();
+  const response = await fetch("products.json");
+  state.products = await response.json();
+  state.filtered = [...state.products];
 
-document.addEventListener('DOMContentLoaded', init);
+  renderFilters();
+  renderCart();
+  applyFilters();
+
+  document.getElementById("searchInput").addEventListener("input", (e) => {
+    state.search = e.target.value;
+    applyFilters();
+  });
+
+  document.getElementById("sortSelect").addEventListener("change", (e) => {
+    state.sort = e.target.value;
+    applyFilters();
+  });
+
+  document.getElementById("cartToggle").addEventListener("click", openCart);
+  document.getElementById("cartClose").addEventListener("click", closeCart);
+  document.getElementById("drawerBackdrop").addEventListener("click", closeCart);
+  document.getElementById("clearCart").addEventListener("click", () => {
+    state.cart = [];
+    saveCart();
+    renderCart();
+  });
+
+  document.getElementById("modalClose").addEventListener("click", () => {
+    document.getElementById("productModal").close();
+  });
+}
+init();
